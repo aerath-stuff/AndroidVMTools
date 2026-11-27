@@ -248,7 +248,7 @@ public class Hooks {
         var ret_type = proto.getReturnType().getShorty();
 
         ClassDef invoker_def = ClassBuilder.build(invoker_id, cb -> cb
-                .withSuperClass(obj_id)
+                .withSuperclass(obj_id)
                 .withFlags(ACC_PUBLIC | ACC_FINAL)
                 .withField(fb -> fb
                         .of(field_id)

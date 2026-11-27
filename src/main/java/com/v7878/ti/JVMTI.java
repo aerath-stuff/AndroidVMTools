@@ -799,6 +799,8 @@ public final class JVMTI {
         };
     }
 
+    /*
+    // TODO: Bring it back once JNIUtils.NewLocalRef is defined again
     @SafeVarargs
     public static void RedefineClasses(Pair<Class<?>, byte[]>... class_definitions) throws JVMTIException {
         Objects.requireNonNull(class_definitions);
@@ -851,6 +853,7 @@ public final class JVMTI {
     public static void RedefineClass(Class<?> klass, byte[] data) throws JVMTIException {
         RedefineClasses(new Pair<>(klass, data));
     }
+     */
 
     public static long GetObjectSize(Object obj) throws JVMTIException {
         try (Arena scope = Arena.ofConfined()) {

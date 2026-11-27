@@ -15,7 +15,7 @@ import static com.v7878.unsafe.DexFileUtils.loadClass;
 import static com.v7878.unsafe.DexFileUtils.openDexFile;
 import static com.v7878.unsafe.DexFileUtils.setTrusted;
 import static com.v7878.unsafe.Reflection.getDeclaredField;
-import static com.v7878.unsafe.Reflection.getHiddenVirtualMethods;
+import static com.v7878.unsafe.Reflection.getDeclaredMethods;
 import static com.v7878.unsafe.Utils.check;
 import static com.v7878.unsafe.Utils.nothrows_run;
 import static com.v7878.unsafe.Utils.searchMethod;
@@ -78,7 +78,7 @@ public class ClassLoaderHooks {
     @SuppressWarnings("SameParameterValue")
     private static Method findMethod(Class<?> clazz, String name, Class<?>... args) {
         while (clazz != null) {
-            var method = searchMethod(getHiddenVirtualMethods(clazz), name, false, args);
+            var method = searchMethod(getDeclaredMethods(clazz), name, false, args);
             if (method != null) return method;
             clazz = clazz.getSuperclass();
         }
@@ -111,7 +111,7 @@ public class ClassLoaderHooks {
                     ProtoId.of(TypeId.of(Class.class), hook_id, TypeId.of(String.class)));
 
             ClassDef hook_def = ClassBuilder.build(hook_id, cb -> cb
-                    .withSuperClass(TypeId.of(target_class))
+                    .withSuperclass(TypeId.of(target_class))
                     .withFlags(ACC_PUBLIC | ACC_FINAL)
                     .withField(fb -> fb
                             .of(impl_f_id)
@@ -151,7 +151,7 @@ public class ClassLoaderHooks {
             var backup_find_id = MethodId.of(backup_id, "apply", apply_proto);
 
             ClassDef backup_def = ClassBuilder.build(backup_id, cb -> cb
-                    .withSuperClass(TypeId.OBJECT)
+                    .withSuperclass(TypeId.OBJECT)
                     .withInterfaces(bf)
                     .withFlags(ACC_PUBLIC | ACC_FINAL)
                     .withMethod(mb -> mb

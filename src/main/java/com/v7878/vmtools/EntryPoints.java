@@ -41,7 +41,7 @@ public class EntryPoints {
         var interpreter_method_id = MethodId.of(test_id, "interpreter", ProtoId.of(TypeId.V));
 
         ClassDef test_def = ClassBuilder.build(test_id, cb -> cb
-                .withSuperClass(obj_id)
+                .withSuperclass(obj_id)
                 .withFlags(ACC_ABSTRACT)
                 .withMethod(mb -> mb
                         .of(jni_method_id)
