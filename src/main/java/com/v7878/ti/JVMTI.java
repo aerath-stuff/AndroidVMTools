@@ -799,8 +799,6 @@ public final class JVMTI {
         };
     }
 
-    /*
-    // TODO: Bring it back once JNIUtils.NewLocalRef is defined again
     @SafeVarargs
     public static void RedefineClasses(Pair<Class<?>, byte[]>... class_definitions) throws JVMTIException {
         Objects.requireNonNull(class_definitions);
@@ -837,7 +835,8 @@ public final class JVMTI {
                 var def = class_definitions[i];
                 int length = def.second.length;
                 MemorySegment.copy(def.second, 0, data, JAVA_BYTE, offset, length);
-                long klass = JNIUtils.NewLocalRef(def.first);
+                // TODO: Replace it once an alternative is found, it was NewLocalRef before
+                long klass = JNIUtils.NewGlobalRef(def.first);
                 long def_offset = Holder.DEF_SIZE * i;
                 putWordN(defs_address + def_offset + Holder.KLASS_OFFSET, klass);
                 putIntN(defs_address + def_offset + Holder.COUNT_OFFSET, length);
@@ -853,7 +852,6 @@ public final class JVMTI {
     public static void RedefineClass(Class<?> klass, byte[] data) throws JVMTIException {
         RedefineClasses(new Pair<>(klass, data));
     }
-     */
 
     public static long GetObjectSize(Object obj) throws JVMTIException {
         try (Arena scope = Arena.ofConfined()) {
