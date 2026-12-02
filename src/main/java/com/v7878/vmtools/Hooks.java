@@ -13,7 +13,10 @@ import static com.v7878.unsafe.Reflection.getArtMethod;
 import static com.v7878.unsafe.Reflection.getDeclaredField;
 import static com.v7878.unsafe.Reflection.getDeclaredMethod;
 import static com.v7878.unsafe.Reflection.unreflect;
+import static com.v7878.unsafe.invoke.Transformers.makeTransformer;
 import static com.v7878.vmtools._Utils.rawMethodTypeOf;
+
+import android.os.Build;
 
 import com.v7878.dex.DexIO;
 import com.v7878.dex.builder.ClassBuilder;
@@ -34,7 +37,6 @@ import com.v7878.unsafe.NativeCodeBlob;
 import com.v7878.unsafe.Utils;
 import com.v7878.unsafe.Utils.WeakReferenceCache;
 import com.v7878.unsafe.access.InvokeAccess;
-import com.v7878.unsafe.invoke.Transformers;
 import com.v7878.vmtools.Runtime.DebugState;
 
 import java.lang.invoke.MethodHandle;
@@ -294,14 +296,17 @@ public class Hooks {
         ensureDeclaringClassInitialized(backup_method);
 
         // backup.entry -> original of target
-        hook(backup_method, target, getEntryPoint(target, target_type));
+        var backup_entry = hook(backup_method, target, getEntryPoint(target, target_type));
 
-        // original = handle with real type
-        var original = unreflect(backup_method);
+        var original = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                // original = handle with real type
+                ? unreflect(backup_method)
+                // original = reflective access
+                : makeTransformer(type, new ReflectiveOriginalImpl(backup_method, backup_entry));;
 
         // hooker setup
         var impl = new HookTransformerImpl(original, hooker);
-        var handle = Transformers.makeTransformer(type, impl);
+        var handle = makeTransformer(type, impl);
         var handle_field = getDeclaredField(invoker_class, FIELD_NAME);
         AndroidUnsafe.putObject(invoker_class, fieldOffset(handle_field), handle);
 
