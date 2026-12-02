@@ -12,10 +12,9 @@ import static com.v7878.unsafe.Reflection.fieldOffset;
 import static com.v7878.unsafe.Reflection.getArtMethod;
 import static com.v7878.unsafe.Reflection.getDeclaredField;
 import static com.v7878.unsafe.Reflection.getDeclaredMethod;
+import static com.v7878.unsafe.Reflection.toExecutable;
 import static com.v7878.unsafe.Reflection.unreflect;
 import static com.v7878.vmtools._Utils.rawMethodTypeOf;
-
-import android.util.Pair;
 
 import com.v7878.dex.DexIO;
 import com.v7878.dex.builder.ClassBuilder;
@@ -145,9 +144,7 @@ public class Hooks {
     /**
      * The declaring classes of target and hooker MUST be visible initialized
      */
-    private static long hook(Executable target, Executable hooker, long hooker_entry_point, boolean return_after) {
-        var hookerNativeAddress = 0L;
-
+    private static void hook(Executable target, Executable hooker, long hooker_entry_point) {
         //TODO: check signatures
         Objects.requireNonNull(target);
         Objects.requireNonNull(hooker);
@@ -157,17 +154,7 @@ public class Hooks {
                 getTrampolineArray(getArtMethod(hooker), hooker_entry_point))[0];
         ArtMethodUtils.makeExecutableNonCompilable(target);
         ArtMethodUtils.changeExecutableFlags(target, kAccFastInterpreterToInterpreterInvoke, 0);
-        var hooker_address = new_entry_point.nativeAddress();
-
-        if (return_after) {
-            hookerNativeAddress = hooker_address;
-        } else {
-            hookerNativeAddress = ArtMethodUtils.getExecutableEntryPoint(target);
-        }
-
-        ArtMethodUtils.setExecutableEntryPoint(target, hooker_address);
-
-        return hookerNativeAddress;
+        ArtMethodUtils.setExecutableEntryPoint(target, new_entry_point.nativeAddress());
     }
 
     public enum EntryPointType {
@@ -192,22 +179,20 @@ public class Hooks {
     public static void hook(Executable target, Executable hooker, EntryPointType hooker_type) {
         ensureDeclaringClassInitialized(target);
         ensureDeclaringClassInitialized(hooker);
-        hook(target, hooker, getEntryPoint(hooker, hooker_type), true);
+        hook(target, hooker, getEntryPoint(hooker, hooker_type));
     }
 
     /**
      * first -> second
      * second -> first
      */
-    public static Pair<Long, Long> hookSwap(Executable first, EntryPointType first_type,
+    public static void hookSwap(Executable first, EntryPointType first_type,
                                 Executable second, EntryPointType second_type) {
         ensureDeclaringClassInitialized(first);
         ensureDeclaringClassInitialized(second);
         long old_first_entry_point = getEntryPoint(first, first_type);
-        var firstHook = hook(first, second, getEntryPoint(second, second_type), true);
-        var secondHook = hook(second, first, old_first_entry_point, true);
-
-        return new Pair<>(firstHook, secondHook);
+        hook(first, second, getEntryPoint(second, second_type));
+        hook(second, first, old_first_entry_point);
     }
 
     /**
@@ -215,16 +200,14 @@ public class Hooks {
      * backup -> target
      * hooker is unchanged
      */
-    public static Pair<Long, Long> hookBackup(Executable target, EntryPointType target_type,
+    public static void hookBackup(Executable target, EntryPointType target_type,
                                   Executable hooker, EntryPointType hooker_type,
                                   Executable backup) {
         ensureDeclaringClassInitialized(target);
         ensureDeclaringClassInitialized(hooker);
         ensureDeclaringClassInitialized(backup);
-        var firstHook = hook(backup, target, getEntryPoint(target, target_type), true);
-        var secondHook = hook(target, hooker, getEntryPoint(hooker, hooker_type), true);
-
-        return new Pair<>(firstHook, secondHook);
+        hook(backup, target, getEntryPoint(target, target_type));
+        hook(target, hooker, getEntryPoint(hooker, hooker_type));
     }
 
     private static final String INVOKER_NAME = Hooks.class.getName() + "$$$Invoker";
@@ -273,17 +256,29 @@ public class Hooks {
     private static final WeakReferenceCache<MethodType, byte[]>
             invokers_cache = new WeakReferenceCache<>();
 
-    private static Class<?> loadInvoker(MethodType type, ClassLoader parentClassLoader) {
-        ClassLoader loader = ClassUtils.newLoader(parentClassLoader,
+    private static Class<?> loadInvoker(MethodType type) {
+        ClassLoader loader = ClassUtils.newLoader(Object.class.getClassLoader(),
                 invokers_cache.get(type, Hooks::generateInvoker));
         return ClassUtils.forName(INVOKER_NAME, loader);
     }
 
-    private static Method initInvoker(MethodType type, HookTransformer transformer) {
-        var erased = type.erase(); // TODO: maybe use basic type?
-        var invoker_class = loadInvoker(erased, Object.class.getClassLoader());
+    private static MethodHandle makeOriginalHandle(Executable target, MethodType type, long originalEntry) {
+        long target_art_method = getArtMethod(target);
+        long size = ArtMethodUtils.ARTMETHOD_LAYOUT.byteSize();
+        long clone = AndroidUnsafe.allocateMemory(size);
+        AndroidUnsafe.copyMemory(target_art_method, clone, size);
+        ArtMethodUtils.setExecutableEntryPoint(clone, originalEntry);
+        MethodHandle handle = unreflect(toExecutable(clone));
+        return MethodHandlesImpl.reinterptetHandle(handle, type);
+    }
+
+    private static Method initInvoker(Executable target, EntryPointType target_type, HookTransformer transformer) {
+        long old_entry_point = getEntryPoint(target, target_type);
+        var type = rawMethodTypeOf(target);
+        var erased = type.erase();
+        var invoker_class = loadInvoker(erased);
         var hooker_method = getDeclaredMethod(invoker_class, METHOD_NAME, InvokeAccess.ptypes(erased));
-        var backup_handle = MethodHandlesImpl.reinterptetHandle(unreflect(hooker_method), type);
+        var backup_handle = makeOriginalHandle(target, type, old_entry_point);
         var impl = new HookTransformerImpl(backup_handle, transformer);
         var handle = Transformers.makeTransformer(erased, impl);
         var handle_field = getDeclaredField(invoker_class, FIELD_NAME);
@@ -295,13 +290,14 @@ public class Hooks {
      * target -> hooker
      * original (parameter of transformer) -> target
      */
-    public static Pair<Long, Long> hook(Executable target, EntryPointType target_type,
+    public static void hook(Executable target, EntryPointType target_type,
                             HookTransformer hooker, EntryPointType hooker_type) {
         Objects.requireNonNull(target);
         Objects.requireNonNull(hooker);
 
-        var invoker = initInvoker(rawMethodTypeOf(target), hooker);
+        var invoker = initInvoker(target, target_type, hooker);
         SunCleaner.systemCleaner().register(target.getDeclaringClass(), () -> Utils.reachabilityFence(invoker));
-        return hookSwap(target, target_type, invoker, hooker_type);
+
+        hook(target, invoker, getEntryPoint(invoker, hooker_type));
     }
 }
