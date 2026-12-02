@@ -1,5 +1,7 @@
 package com.v7878.vmtools;
 
+import static com.v7878.unsafe.ArtMethodUtils.setExecutableEntryPoint;
+
 import com.v7878.unsafe.invoke.EmulatedStackFrame;
 import com.v7878.unsafe.invoke.Transformers.AbstractTransformer;
 
